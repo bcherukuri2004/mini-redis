@@ -1,6 +1,7 @@
-# Three jobs: build, test, bench. The source is copied into the image, so
-# nothing the container does changes the files on the Mac, except the bench
-# job, which copies its results into ./bench-out.
+# Four jobs: build, test, bench and run. The source is copied into the image,
+# so nothing the container does changes the files on the Mac, except the bench
+# job, which copies its results into ./bench-out. The run job starts a server
+# that the Mac can reach at 127.0.0.1:6399.
 services:
   build:
     build: .

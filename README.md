@@ -307,7 +307,16 @@ docker run --rm miniredis bash -c "make mini-redis && cd tests && python3 bench_
 The first command builds the image, the second runs every test, the third runs
 the replication measurements.
 
-GitHub runs the first two commands on every push to main, using the settings
+To start a server you can talk to from the Mac, at 127.0.0.1:6399:
+
+```
+docker-compose up run
+```
+
+Stop it with `docker-compose down`.
+
+GitHub runs the `docker build` and `make test` commands above on every push to
+main, using the settings
 in `.github/workflows/test.yml`. The badge at the top of this page shows the
 result of the latest run.
 
