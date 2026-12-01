@@ -1,5 +1,7 @@
 # mini-redis
 
+[![tests](https://github.com/bcherukuri2004/mini-redis/actions/workflows/test.yml/badge.svg)](https://github.com/bcherukuri2004/mini-redis/actions/workflows/test.yml)
+
 A small in memory key value database written in C. It speaks the real Redis
 protocol, so `redis-cli`, `redis-benchmark` and normal Redis client libraries
 work against it. It is a learning project: it covers about 30 commands, not
@@ -304,3 +306,7 @@ docker run --rm miniredis bash -c "make mini-redis && cd tests && python3 bench_
 
 The first command builds the image, the second runs every test, the third runs
 the replication measurements.
+
+GitHub runs the first two commands on every push to main, using the settings
+in `.github/workflows/test.yml`. The badge at the top of this page shows the
+result of the latest run.

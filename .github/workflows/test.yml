@@ -1,0 +1,23 @@
+# Runs every test on each push to main and on each pull request.
+# It uses the same two commands the README gives for a Mac, so GitHub
+# checks the project exactly the way it is checked locally: build the
+# Docker image (which includes real Redis 7.0.15 for the comparison
+# tests), then run make test inside it.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the test image
+        run: docker build -t miniredis .
+      - name: Run unit, integration and comparison tests
+        run: docker run --rm miniredis make test
