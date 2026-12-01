@@ -1,5 +1,6 @@
 """Shared helpers: a tiny RESP client and a way to start and stop servers."""
 import os
+import sys
 import signal
 import socket
 import subprocess
@@ -166,7 +167,10 @@ def start_mini(aof=None, fsync="everysec", port=None, extra=()):
         err = srv.stop()
         srv.early_err = err
         if "cannot listen" not in err:
-            return srv  # a real startup failure; some tests expect these
+            # A real startup failure; some tests expect these. Print what
+            # the server said, so pytest shows it next to any failed test.
+            sys.stderr.write("server exited at startup: %r\n%s\n" % (argv, err))
+            return srv
         with open(os.path.join(ROOT, ".port-retries.log"), "a") as f:
             f.write("port %d attempt %d: %s\n" % (use, attempt, err.strip().splitlines()[-1]))
         time.sleep(0.1)

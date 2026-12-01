@@ -17,6 +17,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Show the kernel and its memory layout setting
+        run: |
+          uname -r
+          echo "vm.mmap_rnd_bits = $(cat /proc/sys/vm/mmap_rnd_bits)"
       - name: Build the test image
         run: docker build -t miniredis .
       - name: Run unit, integration and comparison tests
