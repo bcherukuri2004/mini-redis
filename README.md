@@ -269,9 +269,10 @@ Redis does better on each of them.
   child process for the rewrite.
 - **`fsync` runs on the main thread**, so a slow disk can briefly pause
   everything. Redis does it on a background thread.
-- Only string values, one database, no replication, no transactions, no
-  pub/sub, no authentication. It listens on `127.0.0.1` by default for that
-  reason.
+- Only string values, one database, no transactions, no pub/sub, no
+  authentication. It listens on `127.0.0.1` by default for that reason.
+  Replication exists but is simpler than Redis's; see "What replication does
+  not do" above.
 - Arguments are capped at one million per command and 64 MB each.
 - Linux only (uses `epoll`). On a Mac, use the Docker setup below.
 
