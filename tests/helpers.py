@@ -118,6 +118,14 @@ class Server:
                 if time.time() > deadline:
                     break
                 time.sleep(0.02)
+        if self.proc.poll() is None:
+            # Still running but never listened: treat it as a failed start
+            # instead of handing a dead server to the test.
+            self.proc.kill()
+            self.proc.wait()
+            out = self.proc.stderr.read().decode(errors="replace")
+            self.proc.stderr.close()
+            self.early_err = "never started listening within 10 s; first output:\n" + out[:2000]
 
     @property
     def alive(self):
@@ -169,7 +177,7 @@ def start_mini(aof=None, fsync="everysec", port=None, extra=()):
         if "cannot listen" not in err:
             # A real startup failure; some tests expect these. Print what
             # the server said, so pytest shows it next to any failed test.
-            sys.stderr.write("server exited at startup: %r\n%s\n" % (argv, err))
+            sys.stderr.write("server failed to start: %r\n%s\n" % (argv, err))
             return srv
         with open(os.path.join(ROOT, ".port-retries.log"), "a") as f:
             f.write("port %d attempt %d: %s\n" % (use, attempt, err.strip().splitlines()[-1]))
