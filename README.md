@@ -310,3 +310,8 @@ the replication measurements.
 GitHub runs the first two commands on every push to main, using the settings
 in `.github/workflows/test.yml`. The badge at the top of this page shows the
 result of the latest run.
+
+## License
+
+MIT, see `LICENSE`. You are free to use, change and share the code, as long as
+the copyright notice stays with it.
