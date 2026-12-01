@@ -67,6 +67,7 @@ static void free_closed_clients(void) {
         buf_free(&c->in);
         buf_free(&c->out);
         args_free(&c->args);
+        resp_state_free(&c->parse);
         free(c);
     }
 }
@@ -121,7 +122,7 @@ static void process_input(client_t *c) {
     while (!c->closing && !c->close_after_reply && buf_used(&c->in) > 0) {
         size_t consumed;
         const char *err = NULL;
-        resp_status st = resp_parse(buf_ptr(&c->in), buf_used(&c->in), &c->args, &consumed, &err);
+        resp_status st = resp_parse_state(buf_ptr(&c->in), buf_used(&c->in), &c->args, &c->parse, &consumed, &err);
         if (st == RESP_INCOMPLETE) break;
         if (st == RESP_ERROR) {
             buf_appendf(&c->out, "-ERR Protocol error: %s\r\n", err);

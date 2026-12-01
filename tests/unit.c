@@ -252,6 +252,207 @@ static void test_resp(void) {
 }
 
 
+/* Feed cmd to the resumable parser in pieces of `step` bytes (0 means
+ * random sizes). Before every call the bytes so far are copied into a fresh
+ * block of memory, the way a growing input buffer moves, so a bookmark that
+ * kept a pointer instead of a position would be caught by AddressSanitizer.
+ * Returns the final status; on RESP_OK *got holds the arguments, copied. */
+static unsigned rng_state = 12345;
+static unsigned next_rand(void) {
+    rng_state = rng_state * 1103515245u + 12345u;
+    return rng_state >> 8;
+}
+
+typedef struct {
+    size_t n;
+    char *data[16];
+    size_t len[16];
+    size_t consumed;
+} copied_t;
+
+static void copied_free(copied_t *c) {
+    for (size_t i = 0; i < c->n; i++) free(c->data[i]);
+    c->n = 0;
+}
+
+static resp_status feed_in_pieces(const char *cmd, size_t clen, size_t step, resp_state_t *st, copied_t *got,
+                                  int *early_ok) {
+    args_t a = {0};
+    size_t have = 0, used = 0;
+    const char *err = NULL;
+    resp_status r = RESP_INCOMPLETE;
+    *early_ok = 0;
+    while (have < clen) {
+        size_t piece = step ? step : 1 + next_rand() % 40;
+        have = have + piece > clen ? clen : have + piece;
+        char *moved = xmalloc(have ? have : 1);
+        memcpy(moved, cmd, have);
+        r = resp_parse_state(moved, have, &a, st, &used, &err);
+        if (r == RESP_OK) {
+            if (have < clen) *early_ok = 1;
+            got->n = a.n;
+            for (size_t i = 0; i < a.n && i < 16; i++) {
+                got->data[i] = xmalloc(a.v[i].len + 1);
+                memcpy(got->data[i], a.v[i].p, a.v[i].len);
+                got->len[i] = a.v[i].len;
+            }
+            got->consumed = used;
+        }
+        free(moved);
+        if (r != RESP_INCOMPLETE) break;
+    }
+    args_free(&a);
+    return r;
+}
+
+static void test_resp_resume(void) {
+    /* Commands of every shape: several arguments, binary data with CRLF
+     * inside, empty arguments, a long argument, and inline commands. */
+    char longarg[3000];
+    memset(longarg, 'z', sizeof longarg);
+    char longcmd[3100];
+    int ll = snprintf(longcmd, sizeof longcmd, "*2\r\n$3\r\nGET\r\n$%zu\r\n", sizeof longarg);
+    memcpy(longcmd + ll, longarg, sizeof longarg);
+    memcpy(longcmd + ll + sizeof longarg, "\r\n", 2);
+    struct {
+        const char *p;
+        size_t len;
+    } cmds[] = {
+        {"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nhello\r\n", 0},
+        {"*2\r\n$3\r\nGET\r\n$6\r\na\r\nb\0c\r\n", 25},
+        {"*3\r\n$3\r\nSET\r\n$0\r\n\r\n$0\r\n\r\n", 0},
+        {"*1\r\n$4\r\nPING\r\n", 0},
+        {"  set   foo  bar \r\n", 0},
+        {"PING\n", 0},
+        {longcmd, (size_t)ll + sizeof longarg + 2},
+    };
+    int same = 1, never_early = 1;
+    for (size_t c = 0; c < sizeof cmds / sizeof cmds[0]; c++) {
+        size_t clen = cmds[c].len ? cmds[c].len : strlen(cmds[c].p);
+        /* The answer from parsing it whole, from scratch. */
+        args_t whole = {0};
+        size_t wused;
+        const char *err = NULL;
+        CHECK(resp_parse(cmds[c].p, clen, &whole, &wused, &err) == RESP_OK && wused == clen);
+        size_t steps[] = {1, 2, 3, 7, 0, 0, 0};
+        for (size_t s = 0; s < sizeof steps / sizeof steps[0]; s++) {
+            resp_state_t st = {0};
+            copied_t got = {0};
+            int early;
+            resp_status r = feed_in_pieces(cmds[c].p, clen, steps[s], &st, &got, &early);
+            if (r != RESP_OK || got.n != whole.n || got.consumed != clen) same = 0;
+            for (size_t i = 0; r == RESP_OK && i < got.n && i < 16; i++)
+                if (got.len[i] != whole.v[i].len || memcmp(got.data[i], whole.v[i].p, got.len[i]) != 0) same = 0;
+            if (early) never_early = 0;
+            /* The bookmark is clear afterwards, ready for the next command. */
+            CHECK(st.want == 0 && st.n == 0 && st.pos == 0 && st.scanned == 0);
+            copied_free(&got);
+            resp_state_free(&st);
+        }
+        args_free(&whole);
+    }
+    CHECK(same);
+    CHECK(never_early);
+
+    /* Two pipelined commands with one bookmark: the second parses from its
+     * own start after the first is consumed. */
+    {
+        resp_state_t st = {0};
+        args_t a = {0};
+        size_t used;
+        const char *err = NULL;
+        const char *two = "*2\r\n$3\r\nGET\r\n$1\r\na\r\n*1\r\n$4\r\nPING\r\n";
+        CHECK(resp_parse_state(two, 10, &a, &st, &used, &err) == RESP_INCOMPLETE);
+        CHECK(resp_parse_state(two, strlen(two), &a, &st, &used, &err) == RESP_OK && used == 20 && a.n == 2);
+        CHECK(resp_parse_state(two + used, strlen(two) - used, &a, &st, &used, &err) == RESP_OK && a.n == 1);
+        CHECK(a.v[0].len == 4 && memcmp(a.v[0].p, "PING", 4) == 0);
+        args_free(&a);
+        resp_state_free(&st);
+    }
+
+    /* Errors found after a resume are still errors, and they clear the
+     * bookmark so the next command on a fresh buffer parses normally. */
+    {
+        const char *bad[] = {
+            "*3\r\n$3\r\nSET\r\n$1\r\nk\r\nX1\r\nv\r\n",     /* not '$' */
+            "*2\r\n$3\r\nGET\r\n$abc\r\nk\r\n",             /* bad length */
+            "*2\r\n$3\r\nGET\r\n$1\r\nkXY",                 /* missing CRLF */
+            "*2\r\n$3\r\nGET\r\n$1111111111111111111111111111111111111\r\n", /* length line too long */
+        };
+        for (size_t b = 0; b < sizeof bad / sizeof bad[0]; b++) {
+            resp_state_t st = {0};
+            copied_t got = {0};
+            int early;
+            CHECK(feed_in_pieces(bad[b], strlen(bad[b]), 1, &st, &got, &early) == RESP_ERROR);
+            CHECK(st.want == 0 && st.n == 0 && st.pos == 0);
+            args_t a = {0};
+            size_t used;
+            const char *err = NULL;
+            CHECK(resp_parse_state("*1\r\n$4\r\nPING\r\n", 14, &a, &st, &used, &err) == RESP_OK && a.n == 1);
+            args_free(&a);
+            copied_free(&got);
+            resp_state_free(&st);
+        }
+    }
+
+    /* A caller that hands back fewer bytes than last time gets a fresh
+     * parse, not a read past the end of its buffer. */
+    {
+        resp_state_t st = {0};
+        args_t a = {0};
+        size_t used;
+        const char *err = NULL;
+        const char *cmd = "*2\r\n$3\r\nGET\r\n$5\r\nhello\r\n";
+        CHECK(resp_parse_state(cmd, 20, &a, &st, &used, &err) == RESP_INCOMPLETE && st.pos > 0);
+        CHECK(resp_parse_state(cmd, 6, &a, &st, &used, &err) == RESP_INCOMPLETE);
+        CHECK(resp_parse_state(cmd, strlen(cmd), &a, &st, &used, &err) == RESP_OK && a.n == 2);
+        CHECK(a.v[1].len == 5 && memcmp(a.v[1].p, "hello", 5) == 0);
+        /* An inline line that never ends is still refused at the limit,
+         * even when it arrives a little at a time. */
+        char *big = xmalloc(RESP_MAX_INLINE + 10);
+        memset(big, 'a', RESP_MAX_INLINE + 10);
+        resp_status r = RESP_INCOMPLETE;
+        size_t have = 0;
+        while (r == RESP_INCOMPLETE && have < RESP_MAX_INLINE + 10) {
+            have += 1000;
+            if (have > RESP_MAX_INLINE + 10) have = RESP_MAX_INLINE + 10;
+            r = resp_parse_state(big, have, &a, &st, &used, &err);
+        }
+        CHECK(r == RESP_ERROR && have >= RESP_MAX_INLINE);
+        free(big);
+        args_free(&a);
+        resp_state_free(&st);
+    }
+
+    /* A command with many arguments sent in small pieces: each call only
+     * reads the new bytes, so the bookmark's argument count only grows. */
+    {
+        size_t n = 20000;
+        buf_t b;
+        buf_init(&b);
+        buf_appendf(&b, "*%zu\r\n", n);
+        for (size_t i = 0; i < n; i++) buf_append(&b, "$1\r\nx\r\n", 7);
+        resp_state_t st = {0};
+        args_t a = {0};
+        size_t used, prev = 0;
+        const char *err = NULL;
+        int grows = 1;
+        resp_status r = RESP_INCOMPLETE;
+        for (size_t have = 512;; have += 512) {
+            if (have > buf_used(&b)) have = buf_used(&b);
+            r = resp_parse_state(buf_ptr(&b), have, &a, &st, &used, &err);
+            if (r == RESP_INCOMPLETE && st.n < prev) grows = 0;
+            prev = st.n;
+            if (r != RESP_INCOMPLETE || have == buf_used(&b)) break; /* never wait past the end */
+        }
+        CHECK(grows);
+        CHECK(r == RESP_OK && a.n == n && used == buf_used(&b));
+        args_free(&a);
+        resp_state_free(&st);
+        buf_free(&b);
+    }
+}
+
 /* ---------- replication pieces ---------- */
 
 /* Parse a full copy back into a fresh table, the way a replica applies it. */
@@ -419,6 +620,7 @@ int main(void) {
     test_buf();
     test_dict();
     test_resp();
+    test_resp_resume();
     test_snapshot();
     test_fullsync_line();
     printf("%d checks, %d failures\n", checks, failures);

@@ -15,6 +15,7 @@ typedef struct client {
     int fd; /* -1 for the fake client used to replay the append only file */
     buf_t in, out;
     args_t args;
+    resp_state_t parse; /* how far the command now arriving has been read */
     unsigned closing : 1;
     unsigned pending : 1;           /* queued to have its output written */
     unsigned want_write : 1;        /* epoll is watching for writability */

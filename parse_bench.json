@@ -1,0 +1,92 @@
+{
+  "what": "server CPU for one DEL command with N one byte arguments, sent in 4096 byte pieces or all at once; median of 3; Docker on an Apple M1 Pro (Colima, 4 CPUs)",
+  "before_commit": "143e60a",
+  "before": [
+    {
+      "arguments": 10000,
+      "bytes": 70010,
+      "sent": "in 4096 byte pieces",
+      "server_cpu_s": 0.0,
+      "wall_s": 0.013
+    },
+    {
+      "arguments": 10000,
+      "bytes": 70010,
+      "sent": "all at once",
+      "server_cpu_s": 0.0,
+      "wall_s": 0.001
+    },
+    {
+      "arguments": 100000,
+      "bytes": 700011,
+      "sent": "in 4096 byte pieces",
+      "server_cpu_s": 0.09,
+      "wall_s": 0.124
+    },
+    {
+      "arguments": 100000,
+      "bytes": 700011,
+      "sent": "all at once",
+      "server_cpu_s": 0.0,
+      "wall_s": 0.006
+    },
+    {
+      "arguments": 1000000,
+      "bytes": 7000012,
+      "sent": "in 4096 byte pieces",
+      "server_cpu_s": 1.21,
+      "wall_s": 1.251
+    },
+    {
+      "arguments": 1000000,
+      "bytes": 7000012,
+      "sent": "all at once",
+      "server_cpu_s": 0.05,
+      "wall_s": 0.06
+    }
+  ],
+  "after": [
+    {
+      "arguments": 10000,
+      "bytes": 70010,
+      "sent": "in 4096 byte pieces",
+      "server_cpu_s": 0.0,
+      "wall_s": 0.013
+    },
+    {
+      "arguments": 10000,
+      "bytes": 70010,
+      "sent": "all at once",
+      "server_cpu_s": 0.0,
+      "wall_s": 0.0
+    },
+    {
+      "arguments": 100000,
+      "bytes": 700011,
+      "sent": "in 4096 byte pieces",
+      "server_cpu_s": 0.0,
+      "wall_s": 0.129
+    },
+    {
+      "arguments": 100000,
+      "bytes": 700011,
+      "sent": "all at once",
+      "server_cpu_s": 0.0,
+      "wall_s": 0.005
+    },
+    {
+      "arguments": 1000000,
+      "bytes": 7000012,
+      "sent": "in 4096 byte pieces",
+      "server_cpu_s": 0.2,
+      "wall_s": 1.626
+    },
+    {
+      "arguments": 1000000,
+      "bytes": 7000012,
+      "sent": "all at once",
+      "server_cpu_s": 0.02,
+      "wall_s": 0.034
+    }
+  ]
+}

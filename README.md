@@ -56,7 +56,7 @@ undefined behavior:
 
 | Test | What it checks |
 |---|---|
-| `tests/unit.c` (165,401 checks) | number parsing, glob matching, buffer, hash table with 200,000 keys, and the protocol parser fed every possible split point of a command |
+| `tests/unit.c` (165,482 checks) | number parsing, glob matching, buffer, hash table with 200,000 keys, and the protocol parser fed every possible split point of a command, including resuming from its bookmark while the buffer moves in memory |
 | `tests/test_integration.py` (41 tests) | real TCP connections: every command, pipelining 20,000 commands, one byte at a time delivery, a 5 MB value, 300 clients at once, a slow reader, garbage input, and concurrent counters that must not lose an update |
 | Crash recovery tests | `kill -9` then restart, replay that must not double count, expired keys that must not come back, truncated and corrupted logs, and `REWRITEAOF` followed by a crash |
 | `tests/test_differential.py` | 40 random runs of 4,000 commands each (160,000 total) sent to **real Redis 7.0 and this server side by side**; every reply, including error messages, and the final data must be identical |
@@ -272,10 +272,35 @@ Redis does better on each of them.
 - Only string values, one database, no replication, no transactions, no
   pub/sub, no authentication. It listens on `127.0.0.1` by default for that
   reason.
-- A command with a very large number of arguments that arrives slowly is
-  re parsed on each packet. Arguments are capped at one million and each
-  argument at 64 MB.
+- Arguments are capped at one million per command and 64 MB each.
 - Linux only (uses `epoll`). On a Mac, use the Docker setup below.
+
+### Commands that arrive in pieces
+
+A big command often arrives over many network reads. The parser used to start
+again from the first byte on every read, so the work grew with the square of
+the command's size. Now each connection keeps a bookmark (`resp_state_t` in
+`src/resp.h`): how many arguments the command has, where each finished one
+sits, and where to carry on. The bookmark stores positions, not pointers,
+because the input buffer can move in memory as it grows. A command that
+arrives whole in one read skips the bookmark entirely.
+
+Measured with `tests/bench_parse.py`: one `DEL` with one byte arguments, sent
+in 4,096 byte pieces with a short pause after each, so the server reads it a
+piece at a time. The number is the CPU time the server used, from `/proc`,
+median of 3, in Docker on an Apple M1 Pro. Raw results are in
+`parse_bench.json`.
+
+| Arguments | Sent | Server CPU before | Server CPU after |
+|---|---|---|---|
+| 100,000 | in pieces | 0.09 s | under 0.01 s |
+| 1,000,000 | in pieces | 1.21 s | 0.20 s |
+| 1,000,000 | all at once | 0.05 s | 0.02 s |
+
+CPU time is counted in 10 ms steps, so the small numbers are rough. Pipelined
+`SET` throughput (`redis-benchmark -P 16`) showed no measurable change: a
+median of 1,768,352 requests per second before (4 runs) and 1,821,494 after
+(5 runs), with the runs overlapping.
 
 ## Layout
 

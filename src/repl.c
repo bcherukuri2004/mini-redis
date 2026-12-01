@@ -205,7 +205,7 @@ void repl_process_link(client_t *c) {
            (server.repl_state == REPL_LOADING || server.repl_state == REPL_ONLINE)) {
         size_t consumed;
         const char *err = NULL;
-        resp_status st = resp_parse(buf_ptr(&c->in), buf_used(&c->in), &c->args, &consumed, &err);
+        resp_status st = resp_parse_state(buf_ptr(&c->in), buf_used(&c->in), &c->args, &c->parse, &consumed, &err);
         if (st == RESP_INCOMPLETE) break;
         if (st == RESP_ERROR) {
             log_msg("bad data from primary: %s", err);

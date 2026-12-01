@@ -62,7 +62,7 @@ static int aof_load(const char *path) {
             if (used == 0) break;
             size_t consumed;
             const char *err = NULL;
-            resp_status st = resp_parse(buf_ptr(&c.in), used, &c.args, &consumed, &err);
+            resp_status st = resp_parse_state(buf_ptr(&c.in), used, &c.args, &c.parse, &consumed, &err);
             if (st == RESP_INCOMPLETE) break;
             if (st == RESP_ERROR) {
                 log_msg("append only file is corrupt near byte %zu: %s", good, err);
@@ -108,6 +108,7 @@ done:
     buf_free(&c.in);
     buf_free(&c.out);
     args_free(&c.args);
+    resp_state_free(&c.parse);
     return rc;
 }
 
