@@ -21,6 +21,12 @@ jobs:
         run: |
           uname -r
           echo "vm.mmap_rnd_bits = $(sudo cat /proc/sys/vm/mmap_rnd_bits)"
+      # GitHub's kernel uses 32 random bits for memory placement, and the
+      # AddressSanitizer in this image then gets stuck printing DEADLYSIGNAL
+      # at startup. 28 is the older default it works with. Containers share
+      # this kernel, so the setting applies inside Docker too.
+      - name: Use a memory layout setting AddressSanitizer supports
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: Build the test image
         run: docker build -t miniredis .
       - name: Run unit, integration and comparison tests
